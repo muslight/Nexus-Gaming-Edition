@@ -1,0 +1,41 @@
+name: Windows installer
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check PresentMon and locate NSIS
+        shell: pwsh
+        run: |
+          if ((Get-FileHash src/PresentMon.exe).Hash -ne '809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a') { throw 'Unexpected PresentMon hash' }
+          $dir = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+          if (!(Test-Path "$dir/makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $dir >> $env:GITHUB_PATH
+      - name: Compile and package
+        shell: cmd
+        run: call src\Build.cmd
+      - name: Check installer and generate checksum
+        shell: pwsh
+        run: |
+          $file = Get-Item src/Nexus-Gaming-Edition-0.16.1-Setup.exe
+          if ($file.Length -lt 1024) { throw 'Installer is incomplete' }
+          "$( (Get-FileHash $file.FullName).Hash )  $($file.Name)" | Set-Content src/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexus-0.16.1-unsigned
+          if-no-files-found: error
+          path: |
+            src/Nexus-Gaming-Edition-0.16.1-Setup.exe
+            src/SHA256SUMS.txt
